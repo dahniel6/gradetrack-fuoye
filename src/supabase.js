@@ -1,0 +1,6 @@
+import { createClient } from '@supabase/supabase-js'
+
+const SUPABASE_URL = 'https://zmwqwsdieqosqnemhvnb.supabase.co/'
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inptd3F3c2RpZXFvc3FuZW1odm5iIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA3Mjg3MDQsImV4cCI6MjA5NjMwNDcwNH0.jpvLNlxWoKwB0YeYw0hjcxHbEhHfKqh4tDotuZs2-98'
+
+export const supabase = createClient('https://zmwqwsdieqosqnemhvnb.supabase.co', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inptd3F3c2RpZXFvc3FuZW1odm5iIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA3Mjg3MDQsImV4cCI6MjA5NjMwNDcwNH0.jpvLNlxWoKwB0YeYw0hjcxHbEhHfKqh4tDotuZs2-98')
