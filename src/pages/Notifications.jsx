@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { theme, colors } from '../App'
+import { supabase } from '../supabase'
 
 const motivationalQuotes = [
   { quote: "The secret of getting ahead is getting started.", author: "Mark Twain" },
@@ -16,9 +17,6 @@ const motivationalQuotes = [
 
 function Notifications({ darkMode, user, setUnreadCount }) {
   const t = darkMode ? theme.dark : theme.light
-  const alertsKey = `gradetrack_alerts_${user.matric}`
-  const storageKey = `gradetrack_semesters_${user.matric}`
-
   const [alerts, setAlerts] = useState([])
   const [cgpa, setCgpa] = useState(null)
   const [notifPermission, setNotifPermission] = useState(
@@ -26,137 +24,212 @@ function Notifications({ darkMode, user, setUnreadCount }) {
   )
 
   useEffect(() => {
-    const saved = localStorage.getItem(storageKey)
+    loadAlerts()
+  }, [])
+
+  const loadAlerts = async () => {
+    // Load semesters to get current CGPA
+    const { data: semData } = await supabase
+      .from('semesters')
+      .select('*')
+      .eq('matric', user.matric)
+
     let currentCgpa = null
-    if (saved) {
-      const parsed = JSON.parse(saved)
-      const valid = parsed.filter(s => parseFloat(s.gpa) > 0)
+    if (semData && semData.length > 0) {
+      const valid = semData.filter(s => parseFloat(s.gpa) > 0)
       if (valid.length > 0) {
         const total = valid.reduce((sum, s) => sum + parseFloat(s.gpa), 0)
         currentCgpa = parseFloat((total / valid.length).toFixed(2))
         setCgpa(currentCgpa)
       }
     }
-    const savedAlerts = JSON.parse(localStorage.getItem(alertsKey) || '[]')
+
+    // Load alerts from Supabase
+    const { data: alertData } = await supabase
+      .from('alerts')
+      .select('*')
+      .eq('matric', user.matric)
+      .order('created_at', { ascending: false })
+
+    const savedAlerts = alertData ? alertData.map(a => ({
+      id: a.id,
+      type: a.type,
+      icon: a.icon,
+      color: a.color,
+      title: a.title,
+      message: a.message,
+      quote: a.quote,
+      author: a.author,
+      time: a.created_at,
+      read: a.is_read,
+    })) : []
+
     const autoAlerts = currentCgpa !== null ? generateAutoAlerts(currentCgpa) : []
     setAlerts([...savedAlerts, ...autoAlerts])
-    const markedRead = savedAlerts.map(a => ({ ...a, read: true }))
-    localStorage.setItem(alertsKey, JSON.stringify(markedRead))
+
+    // Mark all as read in Supabase
+    if (alertData && alertData.length > 0) {
+      await supabase
+        .from('alerts')
+        .update({ is_read: true })
+        .eq('matric', user.matric)
+    }
+
     if (setUnreadCount) setUnreadCount(0)
-  }, [])
+  }
 
   const generateAutoAlerts = (cgpaValue) => {
     const notes = []
-    if (cgpaValue < 1.0) notes.push({ type: 'critical', icon: '☠️', color: 'red', title: 'Withdrawal Risk!', message: 'Your CGPA is below 1.0! You are at serious risk of being withdrawn from FUOYE. See your HOD immediately!', auto: true })
-    else if (cgpaValue < 1.5) notes.push({ type: 'danger', icon: '🔴', color: colors.red, title: 'Academic Probation!', message: 'Your CGPA is below 1.5! You are on Academic Probation. You must improve this semester or risk dismissal from FUOYE.', auto: true })
-    else if (cgpaValue < 2.4) notes.push({ type: 'warning', icon: '🟠', color: '#ff6b00', title: 'Low CGPA Warning', message: 'Your CGPA is below 2.4. You are at risk of dropping to Third Class. Put in more effort this semester!', auto: true })
-    else if (cgpaValue < 3.5) notes.push({ type: 'caution', icon: '🟡', color: '#f5a623', title: 'Room For Improvement', message: 'Your CGPA is below 3.5. You are currently in Second Class Lower. Work harder to reach Second Class Upper!', auto: true })
-    else if (cgpaValue < 4.5) notes.push({ type: 'good', icon: '👍', color: colors.green, title: 'Good Standing', message: 'Great job! You are on Second Class Upper. Push a little harder to reach First Class!', auto: true })
-    else notes.push({ type: 'excellent', icon: '🏆', color: colors.gold, title: 'First Class Standing!', message: "Excellent! You are on First Class standing. Keep maintaining your grades and don't relax!", auto: true })
+    if (cgpaValue < 1.0) {
+      notes.push({ type: 'critical', icon: '☠️', color: 'red', title: 'Withdrawal Risk!', message: 'Your CGPA is below 1.0! You are at serious risk of being withdrawn from FUOYE. See your HOD immediately!', auto: true })
+    } else if (cgpaValue < 1.5) {
+      notes.push({ type: 'danger', icon: '🔴', color: colors.red, title: 'Academic Probation!', message: 'Your CGPA is below 1.5! You are on Academic Probation. You must improve this semester or risk dismissal from FUOYE.', auto: true })
+    } else if (cgpaValue < 2.4) {
+      notes.push({ type: 'warning', icon: '🟠', color: '#ff6b00', title: 'Low CGPA Warning', message: 'Your CGPA is below 2.4. You are at risk of dropping to Third Class. Put in more effort this semester!', auto: true })
+    } else if (cgpaValue < 3.5) {
+      notes.push({ type: 'caution', icon: '🟡', color: '#f5a623', title: 'Room For Improvement', message: 'Your CGPA is below 3.5. You are currently in Second Class Lower. Work harder to reach Second Class Upper!', auto: true })
+    } else if (cgpaValue < 4.5) {
+      notes.push({ type: 'good', icon: '👍', color: colors.green, title: 'Good Standing', message: 'Great job! You are on Second Class Upper. Push a little harder to reach First Class!', auto: true })
+    } else {
+      notes.push({ type: 'excellent', icon: '🏆', color: colors.gold, title: 'First Class Standing!', message: "Excellent! You are on First Class standing. Keep maintaining your grades and don't relax!", auto: true })
+    }
     notes.push({ type: 'tip', icon: '💡', color: colors.success, title: 'Study Tip', message: 'Attend all lectures, submit assignments on time and read ahead. Small consistent efforts lead to big CGPA improvements!', auto: true })
     notes.push({ type: 'reminder', icon: '📅', color: colors.green, title: 'Keep Your Results Updated', message: 'Always update your GPA after each semester result to get accurate warnings and predictions on your dashboard.', auto: true })
     return notes
   }
 
-  const requestPermission = async () => {
-  try {
-    const permission = await Notification.requestPermission()
-    setNotifPermission(permission)
-    if (permission === 'granted') {
-      const q = motivationalQuotes[Math.floor(Math.random() * motivationalQuotes.length)]
-      new Notification('🎓 GradeTrack FUOYE', {
-        body: `Hi ${user.name}! You will now receive weekly academic reminders!`,
+  const sendTestNotification = () => {
+    const q = motivationalQuotes[Math.floor(Math.random() * motivationalQuotes.length)]
+    try {
+      const notification = new Notification(`📚 GradeTrack FUOYE`, {
+        body: `Hi ${user.name}! This is a test notification.\n\n"${q.quote}" — ${q.author}`,
         icon: '/fuoyelogo.png',
+        tag: 'test-notification',
       })
+      notification.onclick = () => { window.focus(); notification.close() }
+      setTimeout(() => notification.close(), 8000)
+    } catch (e) {
+      alert(`If you cannot see the notification, please check your browser/phone notification settings and make sure GradeTrack FUOYE is allowed to send notifications.`)
     }
-  } catch (error) {
-    console.error('Permission error:', error)
   }
-}
+
+  const requestPermission = async () => {
+    if (!('Notification' in window)) {
+      alert('Your browser does not support notifications!')
+      return
+    }
+    try {
+      const permission = await Notification.requestPermission()
+      setNotifPermission(permission)
+      if (permission === 'granted') {
+        sendTestNotification()
+      } else if (permission === 'denied') {
+        alert('Notifications blocked! Please enable them in your browser/phone settings for this site.')
+      }
+    } catch (error) {
+      console.error('Permission error:', error)
+    }
+  }
 
   const testNotification = () => {
-  if (Notification.permission === 'granted') {
-    const q = motivationalQuotes[Math.floor(Math.random() * motivationalQuotes.length)]
-    const notification = new Notification(`📚 GradeTrack FUOYE — Hi ${user.name}!`, {
-      body: cgpa
-        ? `Your CGPA is ${cgpa}. Keep working hard!\n\n"${q.quote}" — ${q.author}`
-        : `Stay focused and work hard this semester!\n\n"${q.quote}" — ${q.author}`,
-      icon: '/fuoyelogo.png',
-      badge: '/fuoyelogo.png',
-      vibrate: [200, 100, 200],
-      requireInteraction: false,
-      tag: 'test-notification',
-    })
-    notification.onclick = () => {
-      window.focus()
-      notification.close()
+    if (!('Notification' in window)) {
+      alert('Your browser does not support notifications!')
+      return
     }
-  } else {
-    Notification.requestPermission().then(permission => {
-      setNotifPermission(permission)
-    })
+    if (Notification.permission === 'denied') {
+      alert('Notifications are blocked! Go to your browser settings and allow notifications for gradetrack-fuoye.vercel.app')
+      return
+    }
+    if (Notification.permission === 'default') {
+      Notification.requestPermission().then(permission => {
+        setNotifPermission(permission)
+        if (permission === 'granted') sendTestNotification()
+      })
+      return
+    }
+    if (Notification.permission === 'granted') {
+      sendTestNotification()
+    }
   }
-}
 
-  const clearDropAlerts = () => {
-    const remaining = JSON.parse(localStorage.getItem(alertsKey) || '[]').filter(a => a.type !== 'drop')
-    localStorage.setItem(alertsKey, JSON.stringify(remaining))
-    setAlerts([...remaining, ...(cgpa !== null ? generateAutoAlerts(cgpa) : [])])
+  const clearDropAlerts = async () => {
+    await supabase.from('alerts').delete().eq('matric', user.matric).eq('type', 'drop')
+    loadAlerts()
   }
 
-  const clearWeeklyAlerts = () => {
-    const remaining = JSON.parse(localStorage.getItem(alertsKey) || '[]').filter(a => a.type !== 'weekly')
-    localStorage.setItem(alertsKey, JSON.stringify(remaining))
-    setAlerts([...remaining, ...(cgpa !== null ? generateAutoAlerts(cgpa) : [])])
+  const clearWeeklyAlerts = async () => {
+    await supabase.from('alerts').delete().eq('matric', user.matric).eq('type', 'weekly')
+    loadAlerts()
   }
 
   const formatTime = (isoTime) => {
-    try { return new Date(isoTime).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) }
-    catch { return '' }
+    try {
+      return new Date(isoTime).toLocaleDateString('en-GB', {
+        day: 'numeric', month: 'short', year: 'numeric',
+        hour: '2-digit', minute: '2-digit'
+      })
+    } catch { return '' }
   }
 
   const dropAlerts = alerts.filter(a => a.type === 'drop')
   const weeklyAlerts = alerts.filter(a => a.type === 'weekly')
   const autoAlerts = alerts.filter(a => a.auto)
 
-  const alertCard = (children, borderColor, bg = t.card) => (
-    <div style={{ background: bg, borderRadius: '12px', padding: '14px 16px', marginBottom: '10px', border: `1px solid ${t.border}`, borderLeft: `4px solid ${borderColor}` }}>
-      {children}
-    </div>
-  )
-
   return (
     <div style={{ padding: '16px', maxWidth: '800px', margin: '0 auto' }}>
 
       {/* Header */}
-<div style={{ background: `linear-gradient(135deg, ${colors.green} 0%, #004d00 100%)`, borderRadius: '12px', padding: '20px 16px', marginBottom: '16px', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: '10px' }}>
-  <span style={{ fontSize: '2rem' }}>🔔</span>
-  <div>
-    <h1 style={{ color: colors.gold, margin: '0 0 3px 0', fontSize: '1.3rem' }}>Smart Notifications</h1>
-    <p style={{ color: '#ffffffcc', margin: 0, fontSize: '0.82rem' }}>{user.name} — Automatic weekly reminders and alerts</p>
-  </div>
-</div>
+      <div style={{ background: `linear-gradient(135deg, ${colors.green} 0%, #004d00 100%)`, borderRadius: '12px', padding: '20px 16px', marginBottom: '16px', textAlign: 'center' }}>
+        <span style={{ fontSize: '2rem', display: 'block', marginBottom: '8px' }}>🔔</span>
+        <h1 style={{ color: colors.gold, margin: '0 0 4px 0', fontSize: '1.3rem' }}>Smart Notifications</h1>
+        <p style={{ color: '#ffffffcc', margin: 0, fontSize: '0.82rem' }}>{user.name} — Automatic weekly reminders and alerts</p>
+      </div>
 
       {/* Browser Notification Permission */}
       <div style={{ background: t.card, borderRadius: '12px', padding: '16px', marginBottom: '16px', border: `1px solid ${t.border}`, borderTop: `4px solid ${notifPermission === 'granted' ? colors.green : colors.gold}` }}>
         <h3 style={{ color: t.text, marginTop: 0, marginBottom: '8px', fontSize: '0.92rem' }}>🔔 Browser Notifications</h3>
-        {notifPermission === 'unsupported' && <p style={{ color: '#ff6b00', fontSize: '0.85rem', margin: 0 }}>❌ Your browser does not support notifications.</p>}
+
+        {notifPermission === 'unsupported' && (
+          <p style={{ color: '#ff6b00', fontSize: '0.85rem', margin: 0 }}>❌ Your browser does not support notifications.</p>
+        )}
+
         {notifPermission === 'default' && (
           <div>
-            <p style={{ color: t.subtext, fontSize: '0.85rem', marginBottom: '10px', marginTop: 0 }}>Allow notifications to receive weekly CGPA reminders!</p>
-            <button onClick={requestPermission} style={{ background: colors.green, border: 'none', borderRadius: '8px', padding: '9px 18px', color: '#fff', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.85rem' }}>Allow Notifications</button>
+            <p style={{ color: t.subtext, fontSize: '0.85rem', marginBottom: '10px', marginTop: 0 }}>
+              Allow notifications to receive academic reminders on your screen!
+            </p>
+            <button onClick={requestPermission}
+              style={{ background: colors.green, border: 'none', borderRadius: '8px', padding: '9px 18px', color: '#fff', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.85rem' }}>
+              🔔 Allow Notifications
+            </button>
           </div>
         )}
+
         {notifPermission === 'granted' && (
           <div>
-            <p style={{ color: colors.green, fontWeight: 'bold', fontSize: '0.85rem', marginBottom: '10px', marginTop: 0 }}>✅ Notifications enabled! You will receive weekly reminders.</p>
-            <button onClick={testNotification} style={{ background: colors.green, border: 'none', borderRadius: '8px', padding: '8px 16px', color: '#fff', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 'bold' }}>🔔 Send Test Notification</button>
+            <p style={{ color: colors.green, fontWeight: 'bold', fontSize: '0.85rem', marginBottom: '10px', marginTop: 0 }}>
+              ✅ Notifications enabled! You will receive weekly reminders.
+            </p>
+            <button onClick={testNotification}
+              style={{ background: colors.green, border: 'none', borderRadius: '8px', padding: '8px 16px', color: '#fff', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 'bold' }}>
+              🔔 Send Test Notification
+            </button>
           </div>
         )}
-        {notifPermission === 'denied' && <p style={{ color: colors.red, fontSize: '0.85rem', margin: 0 }}>❌ Notifications are blocked. Please enable them in your browser settings.</p>}
+
+        {notifPermission === 'denied' && (
+          <div>
+            <p style={{ color: colors.red, fontSize: '0.85rem', margin: '0 0 8px 0' }}>
+              ❌ Notifications are blocked!
+            </p>
+            <p style={{ color: t.subtext, fontSize: '0.8rem', margin: 0, lineHeight: '1.6' }}>
+              To enable: Go to your browser settings → Site Settings → Notifications → Find gradetrack-fuoye.vercel.app → Set to Allow
+            </p>
+          </div>
+        )}
       </div>
 
-      {/* No Data */}
+      {/* No alerts */}
       {alerts.length === 0 && (
         <div style={{ background: t.card, borderRadius: '12px', padding: '40px 16px', textAlign: 'center', border: `1px solid ${t.border}` }}>
           <p style={{ fontSize: '2.5rem', margin: '0' }}>🔔</p>
@@ -170,7 +243,10 @@ function Notifications({ darkMode, user, setUnreadCount }) {
         <div style={{ marginBottom: '20px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '6px' }}>
             <h3 style={{ color: 'red', margin: 0, fontSize: '0.95rem' }}>📉 CGPA Drop Alerts ({dropAlerts.length})</h3>
-            <button onClick={clearDropAlerts} style={{ background: 'transparent', border: `1px solid red`, borderRadius: '6px', padding: '3px 10px', color: 'red', cursor: 'pointer', fontSize: '0.75rem' }}>Clear All</button>
+            <button onClick={clearDropAlerts}
+              style={{ background: 'transparent', border: `1px solid red`, borderRadius: '6px', padding: '3px 10px', color: 'red', cursor: 'pointer', fontSize: '0.75rem' }}>
+              Clear All
+            </button>
           </div>
           {dropAlerts.map((alert, index) => (
             <div key={index} style={{ background: '#ff000010', borderRadius: '12px', padding: '14px 16px', marginBottom: '8px', border: `1px solid #ff000040`, borderLeft: `4px solid red` }}>
@@ -179,11 +255,7 @@ function Notifications({ darkMode, user, setUnreadCount }) {
                 <div style={{ flex: 1 }}>
                   <h4 style={{ color: 'red', margin: '0 0 5px 0', fontSize: '0.9rem' }}>CGPA Drop Detected!</h4>
                   <p style={{ color: t.text, margin: '0 0 6px 0', fontSize: '0.85rem', lineHeight: '1.5' }}>{alert.message}</p>
-                  <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                    <span style={{ color: '#aaa', fontSize: '0.72rem' }}>Previous: <strong style={{ color: 'red' }}>{alert.oldCgpa}</strong></span>
-                    <span style={{ color: '#aaa', fontSize: '0.72rem' }}>New: <strong style={{ color: 'red' }}>{alert.newCgpa}</strong></span>
-                    {alert.time && <span style={{ color: '#aaa', fontSize: '0.72rem' }}>{formatTime(alert.time)}</span>}
-                  </div>
+                  {alert.time && <span style={{ color: '#aaa', fontSize: '0.72rem' }}>{formatTime(alert.time)}</span>}
                 </div>
               </div>
             </div>
@@ -196,7 +268,10 @@ function Notifications({ darkMode, user, setUnreadCount }) {
         <div style={{ marginBottom: '20px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '6px' }}>
             <h3 style={{ color: t.text, margin: 0, fontSize: '0.95rem' }}>📢 Weekly Reminders</h3>
-            <button onClick={clearWeeklyAlerts} style={{ background: 'transparent', border: `1px solid ${t.border}`, borderRadius: '6px', padding: '3px 10px', color: t.subtext, cursor: 'pointer', fontSize: '0.75rem' }}>Clear All</button>
+            <button onClick={clearWeeklyAlerts}
+              style={{ background: 'transparent', border: `1px solid ${t.border}`, borderRadius: '6px', padding: '3px 10px', color: t.subtext, cursor: 'pointer', fontSize: '0.75rem' }}>
+              Clear All
+            </button>
           </div>
           {weeklyAlerts.map((alert, index) => (
             <div key={index} style={{ background: t.card, borderRadius: '12px', padding: '16px', marginBottom: '10px', border: `1px solid ${t.border}`, borderLeft: `4px solid ${alert.color}` }}>
